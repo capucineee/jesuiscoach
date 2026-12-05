@@ -378,6 +378,50 @@
     return null;
   }
 
+  // Ligne d'option réutilisée à la fois par le résumé replié (onglet Diète)
+  // et par la feuille de sélection (picker) ouverte au tap.
+  function dietOptionRowHTML(field, opt, activeValue) {
+    var active = activeValue === opt.id;
+    return '<div class="diet-option-row' + (active ? ' active' : '') + '" data-action="picker-select" data-field="' + field + '" data-value="' + opt.id + '">' +
+      '<div class="dor-name">' + esc(opt.name) + '</div>' +
+      '<div class="dor-kcal">' + opt.kcal + ' kcal</div>' +
+      '</div>';
+  }
+
+  function dietCustomRowHTML(d, field, activeValue, label) {
+    var customData = (d && d.customMeals && d.customMeals[field]) || null;
+    var active = activeValue === 'CUSTOM';
+    var sub = customData && customData.kcal ? (customData.kcal + ' kcal' + (customData.p ? ' · ' + customData.p + ' g prot' : '')) : '?';
+    return '<div class="diet-option-row' + (active ? ' active' : '') + '" data-action="picker-select" data-field="' + field + '" data-value="CUSTOM">' +
+      '<div class="dor-name">✏️ ' + esc(label) + '</div>' +
+      '<div class="dor-kcal">' + sub + '</div>' +
+      '</div>';
+  }
+
+  function dietCustomInputsHTML(d, field) {
+    var customData = (d && d.customMeals && d.customMeals[field]) || null;
+    return '<div class="field" style="margin-top:14px;"><label>Nom (optionnel)</label>' +
+      '<input type="text" id="customName-' + field + '" placeholder="Ex: Sandwich jambon" value="' + esc((customData && customData.name) || '') + '"/></div>' +
+      '<div class="field"><label>Calories (kcal)</label>' +
+      '<input type="number" id="customKcal-' + field + '" placeholder="Ex: 450" value="' + ((customData && customData.kcal) || '') + '"/></div>' +
+      '<div class="field"><label>Protéines (g, optionnel)</label>' +
+      '<input type="number" id="customProtein-' + field + '" placeholder="Ex: 25" value="' + ((customData && customData.p) || '') + '"/></div>';
+  }
+
+  function wireCustomMealInputs(container, field) {
+    var nameInput = container.querySelector('#customName-' + field);
+    var kcalInput = container.querySelector('#customKcal-' + field);
+    var proteinInput = container.querySelector('#customProtein-' + field);
+    if (!kcalInput) return;
+    var handler = function () {
+      var p = saveCustomMeal(field);
+      if (p) p.then(function () { if (ui.sheet === 'meal-picker') renderSheet(); render(); });
+    };
+    nameInput.addEventListener('change', handler);
+    kcalInput.addEventListener('change', handler);
+    proteinInput.addEventListener('change', handler);
+  }
+
   function dietDaysInRange(startISO, endISO) {
     return state.dietDays.filter(function (d) { return d.date >= startISO && d.date <= endISO; });
   }
@@ -1127,91 +1171,60 @@
       '<div class="hero-kcal-sub"><span>' + totals.p + ' g protéines</span><span>obj. ' + activeDietTargets().protein + 'g</span></div>' +
       '</div>';
 
-    function optionRowHTML(field, opt, activeValue) {
-      var active = activeValue === opt.id;
-      return '<div class="diet-option-row' + (active ? ' active' : '') + '" data-action="pick-diet" data-field="' + field + '" data-value="' + opt.id + '">' +
-        '<div class="dor-name">' + esc(opt.name) + '</div>' +
-        '<div class="dor-kcal">' + opt.kcal + ' kcal</div>' +
+    function mealRowHTML(label, field, category, legacyOpt) {
+      var currentValue = d ? d[field] : null;
+      var isCustom = currentValue === 'CUSTOM';
+      var opt = (!isCustom && category) ? findDietOption(category, currentValue) : null;
+      var customData = (d && d.customMeals && d.customMeals[field]) || null;
+      var name = null, kcal = null, isEmpty = true;
+      if (legacyOpt) { name = legacyOpt.name; kcal = legacyOpt.kcal; isEmpty = false; }
+      else if (isCustom) { name = (customData && customData.name) ? customData.name : 'Repas personnalisé'; kcal = customData && customData.kcal; isEmpty = false; }
+      else if (opt) { name = opt.name; kcal = opt.kcal; isEmpty = false; }
+      return '<div class="meal-row" data-action="open-meal-picker" data-field="' + field + '" data-category="' + (category || '') + '" data-label="' + esc(label) + '">' +
+        '<div class="meal-row-main"><div class="meal-row-label">' + esc(label) + '</div>' +
+        '<div class="meal-row-value' + (isEmpty ? ' empty' : '') + '">' + (isEmpty ? 'Choisir…' : esc(name)) + '</div></div>' +
+        (kcal ? '<div class="meal-row-kcal">' + kcal + ' kcal</div>' : '') +
+        '<svg class="meal-row-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg>' +
         '</div>';
     }
 
-    function customRowHTML(field, activeValue, label) {
-      var customData = (d && d.customMeals && d.customMeals[field]) || null;
-      var active = activeValue === 'CUSTOM';
-      var sub = customData && customData.kcal ? (customData.kcal + ' kcal' + (customData.p ? ' · ' + customData.p + ' g prot' : '')) : '?';
-      return '<div class="diet-option-row' + (active ? ' active' : '') + '" data-action="pick-diet" data-field="' + field + '" data-value="CUSTOM">' +
-        '<div class="dor-name">✏️ ' + esc(label) + '</div>' +
-        '<div class="dor-kcal">' + sub + '</div>' +
+    html += '<div class="card"><div class="card-title">Repas du jour</div><div class="meal-row-list">';
+    html += mealRowHTML('Petit-déjeuner', 'breakfast', 'breakfast');
+
+    var lunchProteinVal = d ? d.lunch_protein : null;
+    var lunchCarbVal = d ? d.lunch_carb : null;
+    var lunchLegacy = (d && !lunchProteinVal && !lunchCarbVal && d.lunch && d.lunch !== 'CUSTOM') ? findDietOption('mainMeal', d.lunch) : null;
+    html += mealRowHTML('Déjeuner · Protéines', 'lunch_protein', 'protein', lunchLegacy);
+    html += mealRowHTML('Déjeuner · Féculent', 'lunch_carb', 'carb');
+
+    html += mealRowHTML('Goûter', 'snack', 'snack');
+
+    if (isRestaurant) {
+      html += '<div class="meal-row active-row" data-action="toggle-restaurant">' +
+        '<div class="meal-row-main"><div class="meal-row-label">Dîner</div><div class="meal-row-value">🍽️ Restaurant</div></div>' +
+        (d.restaurantKcal ? '<div class="meal-row-kcal">' + d.restaurantKcal + ' kcal</div>' : '') +
+        '<svg class="meal-row-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg>' +
         '</div>';
+    } else {
+      html += '<div class="meal-row" data-action="toggle-restaurant">' +
+        '<div class="meal-row-main"><div class="meal-row-label">Dîner</div><div class="meal-row-value empty">🍽️ Au restaurant ce soir ?</div></div>' +
+        '<svg class="meal-row-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg>' +
+        '</div>';
+      var dinnerProteinVal = d ? d.dinner_protein : null;
+      var dinnerCarbVal = d ? d.dinner_carb : null;
+      var dinnerLegacy = (d && !dinnerProteinVal && !dinnerCarbVal && d.dinner && d.dinner !== 'CUSTOM' && d.dinner !== 'RESTAURANT') ? findDietOption('mainMeal', d.dinner) : null;
+      html += mealRowHTML('Dîner · Protéines', 'dinner_protein', 'protein', dinnerLegacy);
+      html += mealRowHTML('Dîner · Féculent', 'dinner_carb', 'carb');
     }
 
-    function customInputsHTML(field) {
-      var customData = (d && d.customMeals && d.customMeals[field]) || null;
-      return '<div class="field" style="margin-top:14px;"><label>Nom (optionnel)</label>' +
-        '<input type="text" id="customName-' + field + '" placeholder="Ex: Sandwich jambon" value="' + esc((customData && customData.name) || '') + '"/></div>' +
-        '<div class="field"><label>Calories (kcal)</label>' +
-        '<input type="number" id="customKcal-' + field + '" placeholder="Ex: 450" value="' + ((customData && customData.kcal) || '') + '"/></div>' +
-        '<div class="field"><label>Protéines (g, optionnel)</label>' +
-        '<input type="number" id="customProtein-' + field + '" placeholder="Ex: 25" value="' + ((customData && customData.p) || '') + '"/></div>';
+    if (!isRestaurant) html += mealRowHTML('Dessert', 'dessert', 'dessert');
+
+    html += '</div></div>';
+
+    if (isRestaurant) {
+      html += '<div class="card"><div class="field" style="margin-bottom:0;"><label>Estimation du repas restaurant (kcal)</label>' +
+        '<input type="number" id="restaurantKcalInput" placeholder="Ex: 900" value="' + (d.restaurantKcal || '') + '"/></div></div>';
     }
-
-    DIET_SLOTS.forEach(function (slot) {
-      if (slot.field === 'dessert' && isRestaurant) return;
-      var currentValue = d ? d[slot.field] : null;
-      html += '<div class="card"><div class="card-title">' + esc(slot.label) + '</div><div class="diet-option-list">';
-      activeDietPlan()[slot.category].forEach(function (opt) { html += optionRowHTML(slot.field, opt, currentValue); });
-      html += customRowHTML(slot.field, currentValue, 'Repas personnalisé');
-      html += '</div>';
-      if (currentValue === 'CUSTOM') html += customInputsHTML(slot.field);
-      html += '</div>';
-    });
-
-    DIET_MEALS.forEach(function (meal) {
-      var field = meal.field;
-      var mealIsRestaurant = !!(meal.allowRestaurant && isRestaurant);
-      html += '<div class="card"><div class="card-title">' + esc(meal.label) + '</div>';
-
-      if (meal.allowRestaurant) {
-        html += '<div class="diet-option-list"><div class="diet-option-row' + (mealIsRestaurant ? ' active' : '') + '" data-action="pick-diet" data-field="dinner" data-value="RESTAURANT">' +
-          '<div class="dor-name">🍽️ Restaurant <span class="dor-note">remplace dîner + dessert</span></div>' +
-          '<div class="dor-kcal">' + (mealIsRestaurant && d.restaurantKcal ? d.restaurantKcal + ' kcal' : '?') + '</div>' +
-          '</div></div>';
-        if (mealIsRestaurant) {
-          html += '<div class="field" style="margin-top:14px;"><label>Estimation du repas restaurant (kcal)</label>' +
-            '<input type="number" id="restaurantKcalInput" placeholder="Ex: 900" value="' + (d.restaurantKcal || '') + '"/></div>';
-        }
-      }
-
-      if (!mealIsRestaurant) {
-        var proteinField = field + '_protein', carbField = field + '_carb';
-        var proteinVal = d ? d[proteinField] : null;
-        var carbVal = d ? d[carbField] : null;
-        var legacyOpt = (d && !proteinVal && !carbVal && d[field] && d[field] !== 'CUSTOM') ? findDietOption('mainMeal', d[field]) : null;
-
-        if (legacyOpt) {
-          html += '<div class="dor-note" style="margin:12px 2px 14px;">Ancienne sélection : ' + esc(legacyOpt.name) + ' (' + legacyOpt.kcal + ' kcal). Choisis une protéine et un féculent ci-dessous pour la remplacer.</div>';
-        }
-
-        html += '<div class="diet-subheading">Source de protéines</div><div class="diet-option-list">';
-        activeDietPlan().protein.forEach(function (opt) { html += optionRowHTML(proteinField, opt, proteinVal); });
-        html += customRowHTML(proteinField, proteinVal, 'Protéine personnalisée');
-        html += '</div>';
-        if (proteinVal === 'CUSTOM') html += customInputsHTML(proteinField);
-
-        html += '<div class="diet-subheading">Féculent / glucides</div><div class="diet-option-list">';
-        activeDietPlan().carb.forEach(function (opt) { html += optionRowHTML(carbField, opt, carbVal); });
-        html += customRowHTML(carbField, carbVal, 'Féculent personnalisé');
-        html += '</div>';
-        if (carbVal === 'CUSTOM') html += customInputsHTML(carbField);
-
-        html += '<div class="diet-subheading">Autre</div><div class="diet-option-list">';
-        html += customRowHTML(field, (!proteinVal && !carbVal) ? d && d[field] : null, 'Repas personnalisé (plat complet)');
-        html += '</div>';
-        if (!proteinVal && !carbVal && d && d[field] === 'CUSTOM') html += customInputsHTML(field);
-      }
-
-      html += '</div>';
-    });
 
     document.getElementById('view').innerHTML = html;
 
@@ -1222,23 +1235,6 @@
         pickDietOption(ui.dietDate, 'restaurantKcal', isNaN(val) ? null : val).then(render);
       });
     }
-    var customCapableFields = DIET_SLOTS.map(function (slot) { return slot.field; });
-    DIET_MEALS.forEach(function (meal) {
-      customCapableFields.push(meal.field, meal.field + '_protein', meal.field + '_carb');
-    });
-    customCapableFields.forEach(function (field) {
-      var nameInput = document.getElementById('customName-' + field);
-      var kcalInput = document.getElementById('customKcal-' + field);
-      var proteinInput = document.getElementById('customProtein-' + field);
-      if (!kcalInput) return;
-      var handler = function () {
-        var p = saveCustomMeal(field);
-        if (p) p.then(render);
-      };
-      nameInput.addEventListener('change', handler);
-      kcalInput.addEventListener('change', handler);
-      proteinInput.addEventListener('change', handler);
-    });
   }
 
   function renderExerciseBlock(ex) {
@@ -1409,6 +1405,29 @@
           if (file) handleWeightPhotoFile(file);
         });
       }
+    } else if (ui.sheet === 'meal-picker') {
+      var mp = ui.draft;
+      var dd = dietDayFor(mp.dateISO);
+      var currentVal = dd ? dd[mp.field] : null;
+      var htmlP = '<div class="sheet-handle"></div><h2>' + esc(mp.label) + '</h2>';
+
+      var legacyBase = null;
+      if (mp.field.indexOf('_protein') !== -1) legacyBase = mp.field.replace('_protein', '');
+      else if (mp.field.indexOf('_carb') !== -1) legacyBase = mp.field.replace('_carb', '');
+      if (legacyBase) {
+        var lpv = dd ? dd[legacyBase + '_protein'] : null;
+        var lcv = dd ? dd[legacyBase + '_carb'] : null;
+        var legacyM = (dd && !lpv && !lcv && dd[legacyBase] && dd[legacyBase] !== 'CUSTOM' && dd[legacyBase] !== 'RESTAURANT') ? findDietOption('mainMeal', dd[legacyBase]) : null;
+        if (legacyM) htmlP += '<div class="dor-note" style="margin:0 0 14px;">Ancienne sélection : ' + esc(legacyM.name) + ' (' + legacyM.kcal + ' kcal). Choisis une option ci-dessous pour la remplacer.</div>';
+      }
+
+      htmlP += '<div class="diet-option-list">';
+      (activeDietPlan()[mp.category] || []).forEach(function (opt) { htmlP += dietOptionRowHTML(mp.field, opt, currentVal); });
+      htmlP += dietCustomRowHTML(dd, mp.field, currentVal, 'Repas personnalisé');
+      htmlP += '</div>';
+      if (currentVal === 'CUSTOM') htmlP += dietCustomInputsHTML(dd, mp.field);
+      c.innerHTML = htmlP;
+      if (currentVal === 'CUSTOM') wireCustomMealInputs(c, mp.field);
     } else if (ui.sheet === 'settings') {
       var d3 = ui.draft;
       var html3 = '<div class="sheet-handle"></div><h2>Réglages</h2>';
@@ -1740,10 +1759,26 @@
       render();
       return;
     }
-    if (action === 'pick-diet') {
-      var dField = el.getAttribute('data-field');
-      var dValue = el.getAttribute('data-value');
-      pickDietOption(ui.dietDate, dField, dValue).then(render).catch(function (err) { toast(err.message); });
+    if (action === 'open-meal-picker') {
+      openSheet('meal-picker', {
+        field: el.getAttribute('data-field'),
+        category: el.getAttribute('data-category'),
+        label: el.getAttribute('data-label'),
+        dateISO: ui.dietDate
+      });
+      return;
+    }
+    if (action === 'picker-select') {
+      var pField = el.getAttribute('data-field');
+      var pValue = el.getAttribute('data-value');
+      pickDietOption(ui.draft.dateISO, pField, pValue).then(function () {
+        if (pValue === 'CUSTOM') renderSheet();
+        else { closeSheet(); render(); }
+      }).catch(function (err) { toast(err.message); });
+      return;
+    }
+    if (action === 'toggle-restaurant') {
+      pickDietOption(ui.dietDate, 'dinner', 'RESTAURANT').then(render).catch(function (err) { toast(err.message); });
       return;
     }
     if (action === 'week-nav') {

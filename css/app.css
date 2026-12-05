@@ -983,6 +983,27 @@ main.view {
 }
 .diet-subheading:first-of-type { margin-top: 12px; }
 
+/* ---------- Repas du jour (lignes repliées + picker) ---------- */
+.meal-row-list { display: flex; flex-direction: column; gap: 8px; }
+.meal-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px;
+  border-radius: var(--radius-m);
+  background: var(--surface-2);
+  cursor: pointer;
+  transition: background .15s ease;
+}
+.meal-row:active { background: var(--surface-3); }
+.meal-row.active-row { background: var(--accent-soft); }
+.meal-row-main { flex: 1; min-width: 0; }
+.meal-row-label { font-size: 11px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.meal-row-value { font-size: 15px; font-weight: 700; color: var(--text-primary); margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meal-row-value.empty { color: var(--text-muted); font-weight: 600; }
+.meal-row-kcal { font-size: 13px; font-weight: 800; color: var(--text-secondary); flex: none; font-variant-numeric: tabular-nums; }
+.meal-row-chev { flex: none; color: var(--text-muted); opacity: 0.6; }
+
 /* ---------- Compléments & médicaments ---------- */
 .checklist-list {
   display: flex;
