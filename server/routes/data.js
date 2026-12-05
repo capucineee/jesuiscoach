@@ -17,7 +17,16 @@ function mapSession(row) {
 }
 
 function mapWeight(row) {
-  return { id: String(row.id), date: row.date, kg: parseFloat(row.kg) };
+  return {
+    id: String(row.id),
+    date: row.date,
+    kg: parseFloat(row.kg),
+    bmi: row.bmi !== null ? parseFloat(row.bmi) : null,
+    bodyFatPct: row.body_fat_pct !== null ? parseFloat(row.body_fat_pct) : null,
+    musclePct: row.muscle_pct !== null ? parseFloat(row.muscle_pct) : null,
+    waterPct: row.water_pct !== null ? parseFloat(row.water_pct) : null,
+    photo: row.photo || null
+  };
 }
 
 function mapDietDay(row) {
@@ -160,10 +169,24 @@ router.put('/weights', async function (req, res) {
   var b = req.body || {};
   var resolved = await resolveProfile(req.userId, b.profileId);
   if (!resolved) return res.status(400).json({ error: 'Profil invalide.' });
+
+  function optionalNumber(v) {
+    if (v === undefined || v === null || v === '') return null;
+    var n = parseFloat(v);
+    return isNaN(n) ? null : n;
+  }
+
+  var photo = null;
+  if (typeof b.photo === 'string' && b.photo.indexOf('data:image/') === 0) {
+    if (b.photo.length > 6 * 1024 * 1024) return res.status(400).json({ error: 'Photo trop lourde.' });
+    photo = b.photo;
+  }
+
   var result = await pool.query(
-    'INSERT INTO weights (user_id, profile_id, date, kg) VALUES ($1,$2,$3,$4) ' +
-    'ON CONFLICT (profile_id, date) DO UPDATE SET kg = excluded.kg RETURNING *',
-    [req.userId, resolved.profile.id, b.date, b.kg]
+    'INSERT INTO weights (user_id, profile_id, date, kg, bmi, body_fat_pct, muscle_pct, water_pct, photo) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ' +
+    'ON CONFLICT (profile_id, date) DO UPDATE SET kg = excluded.kg, bmi = excluded.bmi, body_fat_pct = excluded.body_fat_pct, ' +
+    'muscle_pct = excluded.muscle_pct, water_pct = excluded.water_pct, photo = excluded.photo RETURNING *',
+    [req.userId, resolved.profile.id, b.date, b.kg, optionalNumber(b.bmi), optionalNumber(b.bodyFatPct), optionalNumber(b.musclePct), optionalNumber(b.waterPct), photo]
   );
   res.json(mapWeight(result.rows[0]));
 });

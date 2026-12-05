@@ -295,6 +295,30 @@
 
   function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 
+  // Redimensionne et compresse une photo (ex: capture d'écran de balance connectée)
+  // avant envoi, pour garder les requêtes légères.
+  function compressImageFile(file, maxDim, quality) {
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onload = function () {
+        var img = new Image();
+        img.onload = function () {
+          var scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+          var w = Math.max(1, Math.round(img.width * scale));
+          var h = Math.max(1, Math.round(img.height * scale));
+          var canvas = document.createElement('canvas');
+          canvas.width = w; canvas.height = h;
+          canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+          resolve(canvas.toDataURL('image/jpeg', quality));
+        };
+        img.onerror = function () { reject(new Error('Image illisible.')); };
+        img.src = reader.result;
+      };
+      reader.onerror = function () { reject(new Error('Lecture du fichier impossible.')); };
+      reader.readAsDataURL(file);
+    });
+  }
+
   /* ==========================================================================
      API
      ========================================================================== */
@@ -458,10 +482,12 @@
     });
   }
 
-  function addWeight(dateISO, kg) {
-    return apiFetch('/api/weights', { method: 'PUT', body: JSON.stringify({ date: dateISO, kg: kg, profileId: state.profile.id }) }).then(function (row) {
-      var existing = state.weights.filter(function (w) { return w.date === dateISO; })[0];
-      if (existing) existing.kg = row.kg;
+  function addWeight(dateISO, data) {
+    var body = Object.assign({ date: dateISO, profileId: state.profile.id }, data);
+    return apiFetch('/api/weights', { method: 'PUT', body: JSON.stringify(body) }).then(function (row) {
+      var idx = -1;
+      state.weights.forEach(function (w, i) { if (w.date === dateISO) idx = i; });
+      if (idx !== -1) state.weights[idx] = row;
       else state.weights.push(row);
       state.weights.sort(function (a, b) { return a.date < b.date ? -1 : 1; });
       cacheStateLocally();
@@ -1023,7 +1049,15 @@
     } else {
       html += '<div class="empty-state">Ajoute au moins deux pesées pour voir la courbe.</div>';
     }
-    html += '<button class="btn-add-inline" data-action="open-sheet" data-sheet="weight" style="margin-top:12px;">+ Enregistrer un poids</button>';
+    var latestW = weights.length ? weights[weights.length - 1] : null;
+    if (latestW && (latestW.bodyFatPct || latestW.musclePct || latestW.bmi)) {
+      html += '<div class="stat-row" style="margin-top:12px;">' +
+        '<div class="stat-tile"><div class="value">' + (latestW.bodyFatPct || '–') + (latestW.bodyFatPct ? '%' : '') + '</div><div class="label">graisse<br/>corporelle</div></div>' +
+        '<div class="stat-tile"><div class="value">' + (latestW.musclePct || '–') + (latestW.musclePct ? '%' : '') + '</div><div class="label">muscle</div></div>' +
+        '<div class="stat-tile"><div class="value">' + (latestW.bmi || '–') + '</div><div class="label">IMC</div></div>' +
+        '</div>';
+    }
+    html += '<button class="btn-add-inline" data-action="open-sheet" data-sheet="weight" style="margin-top:12px;">+ Nouvelle pesée</button>';
     html += '</div>';
 
     document.getElementById('view').innerHTML = html;
@@ -1201,7 +1235,7 @@
   function openSheet(name, draftOverride) {
     ui.sheet = name;
     ui.draft = draftOverride || (name === 'session' ? { date: todayISO(), typeId: 'muscu', duration: 45, intensity: 3, note: '', exercises: [] }
-      : name === 'weight' ? { date: todayISO(), kg: '' }
+      : name === 'weight' ? { date: todayISO(), kg: '', bmi: '', bodyFatPct: '', musclePct: '', waterPct: '', photo: null }
       : name === 'settings' ? { name: state.profile.name, sex: state.profile.sex || 'h', weeklyGoal: state.profile.weeklyGoal }
       : name === 'addProfile' ? { name: '', sex: 'h', weeklyGoal: 4 }
       : {});
@@ -1238,9 +1272,8 @@
       htmlNew += '<div class="whats-new-list">';
       htmlNew += '<div class="whats-new-item"><span class="wn-icon">👥</span><div><b>Profils multiples</b><span>Un même compte peut gérer plusieurs profils (toi, ton copain...). Change de profil d’un tap en haut de l’onglet Aujourd’hui, ou dans Réglages.</span></div></div>';
       htmlNew += '<div class="whats-new-item"><span class="wn-icon">🥗</span><div><b>Plan alimentaire selon le profil</b><span>Le plan nutritionnel et l’objectif de calories s’adaptent automatiquement selon le sexe renseigné pour chaque profil (dans Réglages).</span></div></div>';
-      htmlNew += '<div class="whats-new-item"><span class="wn-icon">🍗</span><div><b>Déjeuner et dîner en 2 choix</b><span>Choisis séparément ta source de protéines et ton féculent (ex: poulet + pommes de terre), au lieu d’un plat complet imposé.</span></div></div>';
-      htmlNew += '<div class="whats-new-item"><span class="wn-icon">✏️</span><div><b>Repas personnalisé</b><span>Aucune option ne convient ? Ajoute un repas avec son nom, ses calories et ses protéines (g), pour n’importe quel créneau de la Diète.</span></div></div>';
       htmlNew += '<div class="whats-new-item"><span class="wn-icon">💊</span><div><b>Compléments & médicaments</b><span>Configure-les dans Réglages (par profil) : ils apparaissent comme des cases à cocher dans l’onglet Aujourd’hui.</span></div></div>';
+      htmlNew += '<div class="whats-new-item"><span class="wn-icon">📊</span><div><b>Composition corporelle</b><span>En plus du poids : IMC, % de graisse, muscle, eau... et la photo de ta balance (glisser-déposer ou directement depuis tes photos).</span></div></div>';
       htmlNew += '</div>';
       htmlNew += '<button class="btn-primary" data-action="close-whatsnew">Compris !</button>';
       c.innerHTML = htmlNew;
@@ -1276,18 +1309,72 @@
       noteInput.addEventListener('input', function () { ui.draft.note = noteInput.value; });
     } else if (ui.sheet === 'weight') {
       var d2 = ui.draft;
-      var html2 = '<div class="sheet-handle"></div><h2>Enregistrer un poids</h2>';
+      var html2 = '<div class="sheet-handle"></div><h2>Composition corporelle</h2>';
       html2 += '<div class="field"><label>Poids (kg)</label><input type="number" step="0.1" id="weightInput" value="' + esc(d2.kg) + '" placeholder="Ex: 78.5"/></div>';
       html2 += '<div class="field"><label>Date</label><input type="date" id="weightDate" value="' + d2.date + '"/></div>';
-      html2 += '<button class="btn-primary" data-action="save-weight">Enregistrer</button>';
+
+      html2 += '<div class="diet-subheading">Détails (optionnel)</div>';
+      html2 += '<div class="field-grid-2">' +
+        '<div class="field"><label>IMC</label><input type="number" step="0.1" id="weightBmi" value="' + esc(d2.bmi) + '" placeholder="Ex: 24.2"/></div>' +
+        '<div class="field"><label>Graisse corp. (%)</label><input type="number" step="0.1" id="weightBodyFat" value="' + esc(d2.bodyFatPct) + '" placeholder="Ex: 18.5"/></div>' +
+        '<div class="field"><label>Muscle (%)</label><input type="number" step="0.1" id="weightMuscle" value="' + esc(d2.musclePct) + '" placeholder="Ex: 42"/></div>' +
+        '<div class="field"><label>Eau corp. (%)</label><input type="number" step="0.1" id="weightWater" value="' + esc(d2.waterPct) + '" placeholder="Ex: 55"/></div>' +
+        '</div>';
+
+      html2 += '<div class="diet-subheading">Photo de la balance (optionnel)</div>';
+      if (d2.photo) {
+        html2 += '<div class="photo-preview"><img src="' + d2.photo + '" alt="Photo de la mesure"/>' +
+          '<button class="btn-del-mini photo-preview-remove" data-action="remove-weight-photo" aria-label="Retirer la photo">✕</button></div>';
+      } else {
+        html2 += '<label class="photo-dropzone" id="weightPhotoZone" for="weightPhotoInput">' +
+          '<span class="pdz-icon">📷</span>' +
+          '<span class="pdz-text">Glisse une photo ici, ou touche pour choisir dans tes photos</span>' +
+          '</label>';
+      }
+      html2 += '<input type="file" accept="image/*" id="weightPhotoInput" style="display:none;"/>';
+
+      html2 += '<button class="btn-primary" data-action="save-weight" style="margin-top:18px;">Enregistrer</button>';
       if (state.weights.length) {
         html2 += '<div style="margin-top:18px;">' + state.weights.slice().reverse().slice(0, 5).map(function (w) {
-          return '<div class="settings-row"><div class="l">' + esc(fmtShortDate(parseISO(w.date))) + '</div><div style="display:flex;align-items:center;gap:10px;"><b>' + w.kg + ' kg</b><button class="btn-del" data-action="delete-weight" data-id="' + w.id + '" style="width:30px;height:30px;">✕</button></div></div>';
+          var extras = [];
+          if (w.bodyFatPct) extras.push(w.bodyFatPct + '% graisse');
+          if (w.musclePct) extras.push(w.musclePct + '% muscle');
+          var sub = extras.length ? '<span class="s">' + esc(extras.join(' · ')) + '</span>' : '';
+          var thumb = w.photo ? '<img src="' + w.photo + '" class="weight-row-thumb" alt=""/>' : '';
+          return '<div class="settings-row"><div class="l">' + esc(fmtShortDate(parseISO(w.date))) + sub + '</div>' +
+            '<div style="display:flex;align-items:center;gap:10px;">' + thumb + '<b>' + w.kg + ' kg</b><button class="btn-del" data-action="delete-weight" data-id="' + w.id + '" style="width:30px;height:30px;">✕</button></div></div>';
         }).join('') + '</div>';
       }
       c.innerHTML = html2;
       document.getElementById('weightInput').addEventListener('input', function (e) { ui.draft.kg = e.target.value; });
       document.getElementById('weightDate').addEventListener('change', function (e) { ui.draft.date = e.target.value; });
+      document.getElementById('weightBmi').addEventListener('input', function (e) { ui.draft.bmi = e.target.value; });
+      document.getElementById('weightBodyFat').addEventListener('input', function (e) { ui.draft.bodyFatPct = e.target.value; });
+      document.getElementById('weightMuscle').addEventListener('input', function (e) { ui.draft.musclePct = e.target.value; });
+      document.getElementById('weightWater').addEventListener('input', function (e) { ui.draft.waterPct = e.target.value; });
+
+      function handleWeightPhotoFile(file) {
+        if (!file || file.type.indexOf('image/') !== 0) { toast('Choisis une image'); return; }
+        compressImageFile(file, 900, 0.72).then(function (dataUrl) {
+          ui.draft.photo = dataUrl;
+          renderSheet();
+        }).catch(function (err) { toast(err.message); });
+      }
+      var photoInput = document.getElementById('weightPhotoInput');
+      photoInput.addEventListener('change', function () {
+        if (photoInput.files && photoInput.files[0]) handleWeightPhotoFile(photoInput.files[0]);
+      });
+      var photoZone = document.getElementById('weightPhotoZone');
+      if (photoZone) {
+        photoZone.addEventListener('dragover', function (e) { e.preventDefault(); photoZone.classList.add('dragover'); });
+        photoZone.addEventListener('dragleave', function () { photoZone.classList.remove('dragover'); });
+        photoZone.addEventListener('drop', function (e) {
+          e.preventDefault();
+          photoZone.classList.remove('dragover');
+          var file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+          if (file) handleWeightPhotoFile(file);
+        });
+      }
     } else if (ui.sheet === 'settings') {
       var d3 = ui.draft;
       var html3 = '<div class="sheet-handle"></div><h2>Réglages</h2>';
@@ -1354,7 +1441,7 @@
     } else {
       var html4 = '<div class="sheet-handle"></div><h2>Ajouter</h2>';
       html4 += '<div class="quick-action" data-action="open-sheet" data-sheet="session"><div class="qi">🏋️</div><div><div class="qt">Séance de sport</div><div class="qs">Type, durée, intensité</div></div></div>';
-      html4 += '<div class="quick-action" data-action="open-sheet" data-sheet="weight"><div class="qi">⚖️</div><div><div class="qt">Peser</div><div class="qs">Suivre l’évolution du poids</div></div></div>';
+      html4 += '<div class="quick-action" data-action="open-sheet" data-sheet="weight"><div class="qi">⚖️</div><div><div class="qt">Composition corporelle</div><div class="qs">Poids, IMC, masse grasse, muscle, photo de la balance...</div></div></div>';
       c.innerHTML = html4;
     }
   }
@@ -1472,7 +1559,7 @@
     });
   }
 
-  var NOTICE_VERSION = 'complements-2026-10';
+  var NOTICE_VERSION = 'bodycomp-2026-12';
   var NOTICE_KEY = 'jsc.notice.seen';
 
   function maybeShowWhatsNew() {
@@ -1700,13 +1787,21 @@
     if (action === 'save-weight') {
       var kg = parseFloat(ui.draft.kg);
       if (!kg || kg <= 0) { toast('Indique un poids valide'); return; }
-      addWeight(ui.draft.date || todayISO(), kg).then(function () {
+      addWeight(ui.draft.date || todayISO(), {
+        kg: kg,
+        bmi: ui.draft.bmi,
+        bodyFatPct: ui.draft.bodyFatPct,
+        musclePct: ui.draft.musclePct,
+        waterPct: ui.draft.waterPct,
+        photo: ui.draft.photo
+      }).then(function () {
         closeSheet();
         render();
-        toast('Poids enregistré');
+        toast('Composition corporelle enregistrée');
       }).catch(function (err) { toast(err.message); });
       return;
     }
+    if (action === 'remove-weight-photo') { ui.draft.photo = null; renderSheet(); return; }
     if (action === 'delete-weight') {
       deleteWeight(el.getAttribute('data-id')).then(function () { renderSheet(); render(); }).catch(function (err) { toast(err.message); });
       return;

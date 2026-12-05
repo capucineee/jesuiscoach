@@ -860,6 +860,48 @@ main.view {
 .checklist-title { font-size: 14px; font-weight: 600; }
 .checklist-title.done { color: var(--text-muted); text-decoration: line-through; }
 
+/* ---------- Composition corporelle (poids + mesures + photo) ---------- */
+.field-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 12px;
+}
+.photo-dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+  padding: 24px 16px;
+  border-radius: var(--radius-s);
+  border: 2px dashed var(--border);
+  background: var(--surface-2);
+  cursor: pointer;
+}
+.photo-dropzone.dragover { border-color: var(--accent); background: var(--accent-soft); }
+.photo-dropzone .pdz-icon { font-size: 26px; }
+.photo-dropzone .pdz-text { font-size: 12.5px; color: var(--text-muted); font-weight: 600; max-width: 240px; }
+.photo-preview { position: relative; display: inline-block; }
+.photo-preview img {
+  max-width: 100%;
+  max-height: 220px;
+  border-radius: var(--radius-s);
+  display: block;
+}
+.photo-preview-remove {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  background: rgba(20,20,30,.6);
+  color: #fff;
+}
+.weight-row-thumb {
+  width: 32px; height: 32px;
+  border-radius: 8px;
+  object-fit: cover;
+  flex: none;
+}
+
 /* ---------- Exercices (formulaire d'ajout de séance) ---------- */
 .exercise-list {
   display: flex;

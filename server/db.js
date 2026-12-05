@@ -79,7 +79,12 @@ async function initSchema() {
       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       profile_id INTEGER REFERENCES profiles(id) ON DELETE CASCADE,
       date DATE NOT NULL,
-      kg NUMERIC(5,1) NOT NULL
+      kg NUMERIC(5,1) NOT NULL,
+      bmi NUMERIC(4,1),
+      body_fat_pct NUMERIC(4,1),
+      muscle_pct NUMERIC(4,1),
+      water_pct NUMERIC(4,1),
+      photo TEXT
     );
     CREATE INDEX IF NOT EXISTS weights_user_date_idx ON weights(user_id, date);
 
@@ -126,6 +131,11 @@ async function initSchema() {
   await pool.query(`ALTER TABLE diet_days ADD COLUMN IF NOT EXISTS lunch_carb TEXT`);
   await pool.query(`ALTER TABLE diet_days ADD COLUMN IF NOT EXISTS dinner_protein TEXT`);
   await pool.query(`ALTER TABLE diet_days ADD COLUMN IF NOT EXISTS dinner_carb TEXT`);
+  await pool.query(`ALTER TABLE weights ADD COLUMN IF NOT EXISTS bmi NUMERIC(4,1)`);
+  await pool.query(`ALTER TABLE weights ADD COLUMN IF NOT EXISTS body_fat_pct NUMERIC(4,1)`);
+  await pool.query(`ALTER TABLE weights ADD COLUMN IF NOT EXISTS muscle_pct NUMERIC(4,1)`);
+  await pool.query(`ALTER TABLE weights ADD COLUMN IF NOT EXISTS water_pct NUMERIC(4,1)`);
+  await pool.query(`ALTER TABLE weights ADD COLUMN IF NOT EXISTS photo TEXT`);
   await pool.query(`ALTER TABLE sessions ADD COLUMN IF NOT EXISTS profile_id INTEGER REFERENCES profiles(id) ON DELETE CASCADE`);
   await pool.query(`ALTER TABLE weights ADD COLUMN IF NOT EXISTS profile_id INTEGER REFERENCES profiles(id) ON DELETE CASCADE`);
   await pool.query(`ALTER TABLE diet_days ADD COLUMN IF NOT EXISTS profile_id INTEGER REFERENCES profiles(id) ON DELETE CASCADE`);
