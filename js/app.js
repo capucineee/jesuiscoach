@@ -265,10 +265,17 @@
   var EMAIL_KEY = 'jsc.email';
   var CACHE_KEY = 'jsc.cache';
   var ACTIVE_PROFILE_KEY = 'jsc.activeProfile';
+  var THEME_KEY = 'jsc.theme';
 
   var state = defaultState();
   var auth = { token: null, email: '' };
-  var ui = { tab: 'jour', weekOffset: 0, period: '7', customStart: '', customEnd: '', sheet: null, draft: {}, authTab: 'login', authBusy: false, authSex: 'h', dietDate: todayISO(), activeProfileId: null };
+  var ui = { tab: 'jour', weekOffset: 0, period: '7', customStart: '', customEnd: '', sheet: null, draft: {}, authTab: 'login', authBusy: false, authSex: 'h', dietDate: todayISO(), activeProfileId: null, theme: 'dark' };
+
+  function applyTheme(theme) {
+    ui.theme = theme === 'light' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', ui.theme);
+    try { localStorage.setItem(THEME_KEY, ui.theme); } catch (e) {}
+  }
 
   function loadCachedState() {
     try {
@@ -698,6 +705,18 @@
     return '<div class="meter-wrap"><div class="meter-track"><div class="meter-fill" style="width:' + pct + '%;' + (colorVar ? 'background:' + colorVar + ';' : '') + '"></div></div><div class="meter-value">' + pct + '%</div></div>';
   }
 
+  function ringSVG(pct, size) {
+    var stroke = Math.round(size * 0.075);
+    var r = (size - stroke) / 2;
+    var c = 2 * Math.PI * r;
+    var offset = c * (1 - Math.max(0, Math.min(1, pct)));
+    var cx = size / 2;
+    return '<svg width="' + size + '" height="' + size + '" viewBox="0 0 ' + size + ' ' + size + '">' +
+      '<circle cx="' + cx + '" cy="' + cx + '" r="' + r + '" fill="none" stroke="rgba(255,255,255,.18)" stroke-width="' + stroke + '"/>' +
+      '<circle cx="' + cx + '" cy="' + cx + '" r="' + r + '" fill="none" stroke="#fff" stroke-width="' + stroke + '" stroke-linecap="round" stroke-dasharray="' + c + '" stroke-dashoffset="' + offset + '"/>' +
+      '</svg>';
+  }
+
   function legendHTML(entries) {
     return '<div class="legend">' + entries.map(function (e) {
       return '<span class="legend-item"><span class="legend-swatch" style="background:' + e.type.color + '"></span>' + esc(e.type.label) + ' · ' + e.count + '</span>';
@@ -811,14 +830,26 @@
       '</div>';
 
     var todayKcal = dietTotalsForDay(dietDayFor(iso)).kcal;
+    var goal = state.profile.weeklyGoal || 1;
+    var ringPct = Math.max(0, Math.min(1, doneThisWeek / goal));
+    var kcalTarget = activeDietTargets().kcal;
+    var kcalPct = kcalTarget ? Math.max(0, Math.min(100, Math.round((todayKcal / kcalTarget) * 100))) : 0;
+    var remaining = Math.max(0, goal - doneThisWeek);
+    var heroNote = doneThisWeek >= goal
+      ? 'Objectif de la semaine atteint 🎉'
+      : (remaining === 1 ? 'Plus qu’une séance avant l’objectif' : 'Encore ' + remaining + ' séances avant l’objectif');
 
-    html += '<div class="stat-row">' +
-      '<div class="stat-tile"><div class="value accent">' + doneThisWeek + '/' + state.profile.weeklyGoal + '</div><div class="label">séances<br/>objectif semaine</div></div>' +
-      '<div class="stat-tile"><div class="value">' + streak + ' 🔥</div><div class="label">jours de suite</div></div>' +
-      '<div class="stat-tile"><div class="value good">' + (todayKcal || '–') + '</div><div class="label">kcal du jour<br/>objectif ' + activeDietTargets().kcal + '</div></div>' +
+    html += '<div class="hero-ring-card"><div class="ring-wrap">' + ringSVG(ringPct, 168) +
+      '<div class="ring-center"><div class="big">' + doneThisWeek + '<small>/' + goal + '</small></div>' +
+      '<div class="cap">séances cette semaine</div></div></div>' +
+      '<div class="hero-note">' + esc(heroNote) + '</div></div>';
+
+    html += '<div class="bento-row">' +
+      '<div class="bento-tile ember"><svg class="b-icon" width="22" height="22" viewBox="0 0 24 24" fill="var(--ember)" stroke="var(--ember)" stroke-width="1"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 17a2.5 2.5 0 0 0 2.5-2.5c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7.5 7.5 0 1 1-15 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>' +
+      '<div class="b-value">' + streak + '</div><div class="b-label">jours de suite</div></div>' +
+      '<div class="bento-tile"><div class="b-value">' + (todayKcal || '–') + '</div><div class="b-label">kcal · obj. ' + kcalTarget + '</div>' +
+      '<div class="mini-bar"><div class="mini-bar-fill" style="width:' + kcalPct + '%;"></div></div></div>' +
       '</div>';
-
-    html += goalBannerHTML(doneThisWeek, state.profile.weeklyGoal, true, isoFromDate(weekMonday));
 
     html += '<div class="card">';
     html += '<div class="card-title">Séance du jour</div>';
@@ -1087,10 +1118,13 @@
       '<button class="icon-btn" data-action="diet-day-nav" data-dir="1" aria-label="Jour suivant" ' + (isToday ? 'disabled style="opacity:.35"' : '') + '><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg></button>' +
       '</div></div>';
 
-    html += '<div class="stat-row">' +
-      '<div class="stat-tile"><div class="value accent">' + totals.kcal + '</div><div class="label">kcal<br/>objectif ' + activeDietTargets().kcal + '</div></div>' +
-      '<div class="stat-tile"><div class="value">' + totals.p + ' g</div><div class="label">protéines<br/>objectif ' + activeDietTargets().protein + 'g</div></div>' +
-      '<div class="stat-tile"><div class="value good">' + (totals.kcal ? Math.round(totals.kcal / activeDietTargets().kcal * 100) + '%' : '–') + '</div><div class="label">de l’objectif<br/>kcal</div></div>' +
+    var kcalPct2 = activeDietTargets().kcal ? Math.max(0, Math.min(100, Math.round(totals.kcal / activeDietTargets().kcal * 100))) : 0;
+    html += '<div class="hero-kcal-card"><div class="hero-kcal-top">' +
+      '<div><div class="hero-kcal-num">' + totals.kcal + '</div><div class="hero-kcal-label">kcal · objectif ' + activeDietTargets().kcal + '</div></div>' +
+      '<div class="hero-kcal-pct">' + (totals.kcal ? kcalPct2 + '%' : '–') + '</div>' +
+      '</div>' +
+      '<div class="hero-kcal-bar"><div class="hero-kcal-bar-fill" style="width:' + kcalPct2 + '%;"></div></div>' +
+      '<div class="hero-kcal-sub"><span>' + totals.p + ' g protéines</span><span>obj. ' + activeDietTargets().protein + 'g</span></div>' +
       '</div>';
 
     function optionRowHTML(field, opt, activeValue) {
@@ -1268,12 +1302,12 @@
   function renderSheet() {
     var c = document.getElementById('sheetContent');
     if (ui.sheet === 'whatsnew') {
-      var htmlNew = '<div class="sheet-handle"></div><h2>Quoi de neuf 🎉</h2>';
+      var htmlNew = '<div class="sheet-handle"></div><h2>Nouveau look 🎉</h2>';
       htmlNew += '<div class="whats-new-list">';
-      htmlNew += '<div class="whats-new-item"><span class="wn-icon">👥</span><div><b>Profils multiples</b><span>Un même compte peut gérer plusieurs profils (toi, ton copain...). Change de profil d’un tap en haut de l’onglet Aujourd’hui, ou dans Réglages.</span></div></div>';
-      htmlNew += '<div class="whats-new-item"><span class="wn-icon">🥗</span><div><b>Plan alimentaire selon le profil</b><span>Le plan nutritionnel et l’objectif de calories s’adaptent automatiquement selon le sexe renseigné pour chaque profil (dans Réglages).</span></div></div>';
-      htmlNew += '<div class="whats-new-item"><span class="wn-icon">💊</span><div><b>Compléments & médicaments</b><span>Configure-les dans Réglages (par profil) : ils apparaissent comme des cases à cocher dans l’onglet Aujourd’hui.</span></div></div>';
-      htmlNew += '<div class="whats-new-item"><span class="wn-icon">📊</span><div><b>Composition corporelle</b><span>En plus du poids : IMC, % de graisse, muscle, eau... et la photo de ta balance (glisser-déposer ou directement depuis tes photos).</span></div></div>';
+      htmlNew += '<div class="whats-new-item"><span class="wn-icon">✨</span><div><b>Design entièrement revu</b><span>Nouvelles cartes, anneau de progression pour l’objectif de la semaine, navigation flottante — même app, nouveau look.</span></div></div>';
+      htmlNew += '<div class="whats-new-item"><span class="wn-icon">🌙</span><div><b>Mode sombre</b><span>Activé par défaut. Pour repasser en clair : Réglages → Thème.</span></div></div>';
+      htmlNew += '<div class="whats-new-item"><span class="wn-icon">👥</span><div><b>Profils multiples</b><span>Un même compte peut gérer plusieurs profils (toi, ton copain...). Change de profil d’un tap en haut de l’onglet Aujourd’hui.</span></div></div>';
+      htmlNew += '<div class="whats-new-item"><span class="wn-icon">📊</span><div><b>Composition corporelle</b><span>IMC, % de graisse, muscle, eau... et la photo de ta balance (glisser-déposer ou depuis tes photos).</span></div></div>';
       htmlNew += '</div>';
       htmlNew += '<button class="btn-primary" data-action="close-whatsnew">Compris !</button>';
       c.innerHTML = htmlNew;
@@ -1378,6 +1412,10 @@
     } else if (ui.sheet === 'settings') {
       var d3 = ui.draft;
       var html3 = '<div class="sheet-handle"></div><h2>Réglages</h2>';
+      html3 += '<div class="field"><label>Thème</label><div class="auth-tabs">' +
+        '<button type="button" class="auth-tab' + (ui.theme === 'light' ? ' active' : '') + '" data-action="set-theme" data-theme="light">Clair</button>' +
+        '<button type="button" class="auth-tab' + (ui.theme === 'dark' ? ' active' : '') + '" data-action="set-theme" data-theme="dark">Sombre</button>' +
+        '</div></div>';
       html3 += '<div class="field"><label>Prénom</label><input type="text" id="profileName" value="' + esc(d3.name) + '" placeholder="Ex: Lucas"/></div>';
       html3 += '<div class="field"><label>Sexe <span class="dor-note" style="display:inline;">(détermine le plan alimentaire)</span></label><div class="auth-tabs">' +
         '<button type="button" class="auth-tab sex-btn' + (d3.sex === 'h' ? ' active' : '') + '" data-action="draft-sex" data-sex="h">Homme</button>' +
@@ -1559,7 +1597,7 @@
     });
   }
 
-  var NOTICE_VERSION = 'bodycomp-2026-12';
+  var NOTICE_VERSION = 'redesign-2026-12';
   var NOTICE_KEY = 'jsc.notice.seen';
 
   function maybeShowWhatsNew() {
@@ -1588,6 +1626,10 @@
   }
 
   function boot() {
+    var storedTheme = null;
+    try { storedTheme = localStorage.getItem(THEME_KEY); } catch (e) {}
+    applyTheme(storedTheme || 'dark');
+
     var token = null, email = '';
     try { token = localStorage.getItem(TOKEN_KEY); email = localStorage.getItem(EMAIL_KEY) || ''; } catch (e) {}
     if (!token) { showAuthScreen(); return; }
@@ -1729,6 +1771,7 @@
       return;
     }
     if (action === 'draft-sex') { ui.draft.sex = el.getAttribute('data-sex'); renderSheet(); return; }
+    if (action === 'set-theme') { applyTheme(el.getAttribute('data-theme')); renderSheet(); return; }
     if (action === 'open-add-profile') { openSheet('addProfile'); return; }
     if (action === 'pick-profile') { selectProfile(el.getAttribute('data-id')); return; }
     if (action === 'save-new-profile') {
